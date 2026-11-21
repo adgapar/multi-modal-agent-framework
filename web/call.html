@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Call Companion</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/call.css">
+</head>
+<body>
+  <div class="layout">
+    <section class="panel call">
+      <header class="panel-head">
+        <h2>Call</h2>
+        <span class="pill off" id="call-status">Idle</span>
+      </header>
+      <label class="flow-pick">
+        <span class="muted">Flow</span>
+        <select id="flow"></select>
+      </label>
+      <p class="muted small" id="flow-desc"></p>
+      <div class="call-controls">
+        <button class="btn primary" id="start">Start call</button>
+        <button class="btn" id="mute" hidden>Mute</button>
+        <button class="btn danger" id="hangup" hidden>Hang up</button>
+      </div>
+      <label class="nomic"><input type="checkbox" id="nomic"> No microphone (type instead)</label>
+      <div class="warn" id="warn" hidden></div>
+      <div class="transcript" id="transcript">
+        <p class="muted small empty">Start the call. The agent will text a companion link to the phone.</p>
+      </div>
+      <form id="say" class="say" autocomplete="off">
+        <input id="say-text" placeholder="Type what the caller says…" disabled>
+        <button class="btn" disabled>Send</button>
+      </form>
+      <audio id="bot-audio" autoplay></audio>
+    </section>
+
+    <section class="phone-wrap">
+      <div class="phone">
+        <div class="phone-bar">
+          <button id="phone-back" class="phone-back" hidden>‹ Messages</button>
+          <span id="phone-title">Messages</span>
+        </div>
+        <div class="phone-screen">
+          <div id="sms" class="sms">
+            <p class="muted small center">No messages yet</p>
+          </div>
+          <iframe id="companion" class="companion-frame" hidden title="Companion page"></iframe>
+        </div>
+      </div>
+      <p class="muted small center" id="lan-link"></p>
+    </section>
+
+    <section class="panel agent">
+      <header class="panel-head">
+        <h2>What the agent sees</h2>
+        <span class="pill off" id="node">—</span>
+      </header>
+      <div class="tools" id="tools"></div>
+      <pre class="prompt" id="prompt">The agent's current context for the companion screen appears here.</pre>
+      <h3 class="sub">Activity</h3>
+      <ol class="activity" id="activity"></ol>
+    </section>
+  </div>
+  <script src="/static/call.js"></script>
+</body>
+</html>

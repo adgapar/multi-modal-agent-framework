@@ -1,0 +1,65 @@
+# Three steps, one custom mini-app (views/app.html) shared by every page.
+id: visit
+title: Schedule a visit
+description: Book a clinic visit. Custom HTML mini-app for every page.
+start: service
+view: views/app.html   # default view for every page; a page can override with its own `view`
+sms_text: "Northside Clinic: here are your visit options. Tap to open:"
+system_prompt: |
+  You are Sam, the scheduling assistant for Northside Clinic. The caller wants to book a visit.
+  Help them pick the visit type and a time, then confirm the booking. Be warm and efficient.
+  You cannot give medical advice; if asked, suggest they discuss it at the visit.
+
+pages:
+  - id: service
+    title: Choose a visit
+    goal: The caller picks the kind of visit they need.
+    data:
+      options:
+        - name: Consultation
+          length: 30 minutes
+          about: First visit or a new concern.
+        - name: Follow-up
+          length: 15 minutes
+          about: Check-in about an existing treatment.
+    actions:
+      - id: choose_service
+        description: Select the type of visit the caller wants.
+        inputs:
+          service: { type: choice, options: [Consultation, Follow-up], description: Visit type }
+        next: time
+
+  - id: time
+    title: Choose a time
+    goal: The caller picks a time slot for tomorrow.
+    data:
+      date: Tomorrow, Friday
+      slots:
+        - name: Morning
+          time: "9:30 AM"
+          doctor: Dr. Patel
+        - name: Afternoon
+          time: "2:15 PM"
+          doctor: Dr. Okafor
+    agent_notes: If the caller asks for "the earlier" or "the later" one, map it to Morning or Afternoon using the times shown.
+    actions:
+      - id: choose_time
+        description: Select the caller's preferred time slot.
+        inputs:
+          slot: { type: choice, options: [Morning, Afternoon], description: Time slot }
+        next: review
+
+  - id: review
+    title: Review your visit
+    goal: The caller checks the details and confirms the booking.
+    agent_notes: Summarise the visit type, time and doctor in one sentence and ask them to confirm. Only confirm after they say yes or tap confirm.
+    actions:
+      - id: confirm_visit
+        label: Confirm visit
+        description: Book the visit after the caller explicitly agrees.
+        next: done
+
+  - id: done
+    title: Visit confirmed
+    goal: The booking is done. Tell the caller they'll get a confirmation text, ask if there's anything else, and say goodbye.
+    terminal: true

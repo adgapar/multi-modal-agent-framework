@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Northside Clinic</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <style>
+    /* A custom mini-app: one HTML file renders every page of the flow. */
+    body { background: transparent; }
+    .hero { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
+    .logo { width: 40px; height: 40px; border-radius: 12px; background: var(--accent); color: var(--accent-text);
+            display: grid; place-items: center; font-weight: 800; }
+    .slot-time { font-size: 22px; font-weight: 700; }
+    .card-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+    .badge { font-size: 12px; color: var(--muted); }
+    #app { padding: 2px; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script src="/static/companion-sdk.js"></script>
+  <script>
+    const app = document.getElementById("app");
+    const h = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content; };
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+    const pages = {
+      service(page) {
+        return `
+          <h1 class="page-title">What kind of visit?</h1>
+          <p class="page-desc">Pick one, or just tell Sam on the call.</p>
+          <div class="options">
+            ${page.data.options.map((o) => `
+              <button class="option ${page.values.service === o.name ? "selected" : ""}" data-act="choose_service" data-key="service" data-val="${esc(o.name)}">
+                <div class="card-row"><strong>${esc(o.name)}</strong><span class="badge">${esc(o.length)}</span></div>
+                <small>${esc(o.about)}</small>
+              </button>`).join("")}
+          </div>`;
+      },
+      time(page) {
+        return `
+          <h1 class="page-title">${esc(page.data.date)}</h1>
+          <p class="page-desc">Two openings left.</p>
+          <div class="options">
+            ${page.data.slots.map((s) => `
+              <button class="option ${page.values.slot === s.name ? "selected" : ""}" data-act="choose_time" data-key="slot" data-val="${esc(s.name)}">
+                <div class="card-row"><span class="slot-time">${esc(s.time)}</span><span class="badge">${esc(s.name)}</span></div>
+                <small>with ${esc(s.doctor)}</small>
+              </button>`).join("")}
+          </div>`;
+      },
+      review(page, state) {
+        const service = state.values.service?.service;
+        const slotName = state.values.time?.slot;
+        return `
+          <h1 class="page-title">Review your visit</h1>
+          <p class="page-desc">Check the details, then confirm.</p>
+          <dl class="summary">
+            <div><dt>Visit</dt><dd>${esc(service ?? "—")}</dd></div>
+            <div><dt>When</dt><dd>Tomorrow · ${esc(slotName ?? "—")}</dd></div>
+          </dl>
+          <div class="actions"><button class="btn primary" data-act="confirm_visit">Confirm visit</button></div>`;
+      },
+      done(page, state) {
+        return `
+          <div class="done-mark">✓</div>
+          <h1 class="page-title">You're booked</h1>
+          <p class="page-desc">${esc(state.values.service?.service)} tomorrow, ${esc(state.values.time?.slot?.toLowerCase())}. We'll text you a reminder.</p>`;
+      },
+    };
+
+    Companion.onState((state) => {
+      const page = state.current;
+      app.replaceChildren(h(`
+        <div class="hero"><div class="logo">N</div><div><strong>Northside Clinic</strong><div class="badge">Visit booking</div></div></div>
+        ${pages[page.id](page, state)}
+        ${page.can_go_back ? `<button class="back" data-back>← Back</button>` : ""}`));
+    });
+
+    app.addEventListener("click", async (event) => {
+      const target = event.target.closest("[data-act],[data-back]");
+      if (!target) return;
+      if (target.dataset.back !== undefined) return Companion.back();
+      const inputs = target.dataset.key ? { [target.dataset.key]: target.dataset.val } : {};
+      target.classList.add("selected");
+      const result = await Companion.act(target.dataset.act, inputs);
+      if (result.status !== "ok") target.classList.remove("selected");
+    });
+  </script>
+</body>
+</html>

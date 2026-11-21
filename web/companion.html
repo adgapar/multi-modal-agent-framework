@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Call Companion</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="companion">
+    <header>
+      <span class="brand" id="brand">Loading…</span>
+      <span class="pill off" id="status">Connecting</span>
+    </header>
+    <div id="steps" class="steps"></div>
+    <iframe id="view" class="view-frame" hidden title="Page"></iframe>
+    <main id="builtin"></main>
+  </div>
+  <div class="toast" id="toast"></div>
+  <script src="/static/companion.js"></script>
+</body>
+</html>

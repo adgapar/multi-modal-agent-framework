@@ -1,0 +1,77 @@
+.layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) 380px minmax(300px, 1.1fr);
+  gap: 20px;
+  padding: 20px;
+  min-height: 100vh;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .layout { grid-template-columns: 1fr; padding: 16px; }
+}
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 18px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100vh - 40px);
+  min-height: 0;
+}
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.panel-head h2 { font-size: 17px; }
+.small { font-size: 13px; margin: 0; }
+.center { text-align: center; }
+.flow-pick { display: grid; gap: 4px; font-size: 13px; }
+.flow-pick select { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 8px; }
+.call-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.nomic { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.warn { background: var(--warn-soft); color: var(--warn); padding: 10px 12px; border-radius: 10px; font-size: 13px; }
+.transcript { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 200px; }
+.line { padding: 8px 12px; border-radius: 12px; max-width: 88%; }
+.line.agent { background: var(--agent-soft); align-self: flex-start; }
+.line.caller { background: var(--surface-2); align-self: flex-end; }
+.line .who { display: block; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.line.typed .who::after { content: " · typed"; font-weight: 500; }
+.line.event { background: none; align-self: center; font-size: 12px; color: var(--muted); padding: 2px; }
+.say { display: flex; gap: 8px; }
+.say input { flex: 1; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 9px 14px; }
+
+/* phone */
+.phone-wrap { display: grid; gap: 10px; justify-items: center; position: sticky; top: 20px; }
+.phone {
+  width: 360px; max-width: 100%; height: 720px; max-height: calc(100vh - 80px);
+  border-radius: 44px; border: 10px solid #111; background: var(--bg);
+  overflow: hidden; display: flex; flex-direction: column;
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.18);
+}
+.phone-bar {
+  height: 44px; display: flex; align-items: center; justify-content: center; position: relative;
+  border-bottom: 1px solid var(--line); background: var(--surface); font-weight: 600; font-size: 14px;
+}
+.phone-back { position: absolute; left: 10px; background: none; border: 0; color: var(--agent); font-size: 14px; }
+.phone-screen { flex: 1; position: relative; overflow: hidden; }
+.sms { padding: 14px; display: flex; flex-direction: column; gap: 8px; height: 100%; overflow-y: auto; }
+.bubble { background: var(--surface-2); border-radius: 18px; padding: 10px 14px; max-width: 85%; font-size: 14px; }
+.bubble a { color: var(--agent); word-break: break-all; font-weight: 600; }
+.companion-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
+
+/* agent panel */
+.tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.tool { font-family: var(--mono); font-size: 12px; background: var(--agent-soft); color: var(--agent); padding: 3px 8px; border-radius: 6px; }
+.prompt {
+  margin: 0; white-space: pre-wrap; font-family: var(--mono); font-size: 12px; line-height: 1.5;
+  background: var(--surface-2); border-radius: 12px; padding: 12px; overflow-y: auto; max-height: 42vh; min-height: 120px;
+}
+.prompt.flash { animation: flash 0.8s ease-out; }
+@keyframes flash { from { box-shadow: 0 0 0 3px var(--agent); } to { box-shadow: 0 0 0 0 transparent; } }
+.sub { font-size: 14px; }
+.activity { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; font-size: 13px; min-height: 80px; }
+.activity li { border-left: 3px solid var(--line); padding: 2px 0 2px 10px; }
+.activity li.voice { border-color: var(--agent); }
+.activity li.screen { border-color: var(--accent); }
+.activity li.stale { border-color: var(--warn); }
+.activity time { color: var(--muted); font-family: var(--mono); font-size: 11px; margin-right: 6px; }

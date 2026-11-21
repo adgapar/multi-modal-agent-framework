@@ -1,0 +1,90 @@
+# Five steps, no custom HTML: every page uses the built-in companion UI.
+# Shows typed fields (email, phone) that are hard to capture by voice.
+id: interview
+title: Book a job interview
+description: Candidate picks a role and a slot and enters contact details. Built-in UI only.
+start: role
+sms_text: "Brightway Logistics: finish booking your interview here:"
+respond_to_screen_actions: true
+system_prompt: |
+  You are Alex, a recruiting assistant at Brightway Logistics, calling a candidate who applied
+  last week. Help them pick the role they want to interview for, choose an interview slot and
+  share their contact details, then confirm. Be friendly and brief. If asked about pay, give the
+  range shown on screen; for anything else you don't know, say the hiring manager will cover it
+  in the interview.
+
+pages:
+  - id: role
+    title: Pick a role
+    goal: The candidate chooses which open role to interview for.
+    description: Three roles are open at the Riverside warehouse.
+    data:
+      roles:
+        - name: Warehouse Associate
+          shift: Days, 7 AM to 3:30 PM
+          pay: 18 to 20 dollars an hour
+        - name: Forklift Operator
+          shift: Evenings, 3 PM to 11:30 PM
+          pay: 21 to 24 dollars an hour, certification required
+        - name: Shift Lead
+          shift: Rotating
+          pay: 25 to 28 dollars an hour
+    actions:
+      - id: choose_role
+        description: Select the role the candidate wants to interview for.
+        inputs:
+          role:
+            type: choice
+            options: [Warehouse Associate, Forklift Operator, Shift Lead]
+        next: slot
+
+  - id: slot
+    title: Choose an interview slot
+    goal: The candidate picks a video interview slot.
+    data:
+      slots:
+        - Monday 10:00 AM
+        - Monday 4:00 PM
+        - Tuesday 1:00 PM
+        - Wednesday 9:00 AM
+    actions:
+      - id: choose_slot
+        description: Select the interview slot.
+        inputs:
+          slot:
+            type: choice
+            options: [Monday 10:00 AM, Monday 4:00 PM, Tuesday 1:00 PM, Wednesday 9:00 AM]
+        next: contact
+
+  - id: contact
+    title: Your contact details
+    goal: The candidate provides an email for the calendar invite and a mobile number for reminders.
+    agent_notes: >
+      Suggest typing the email on screen rather than spelling it. When fields get filled,
+      read the email back once to confirm. Submit only when both fields are filled and the
+      candidate is happy with them.
+    fields:
+      email: { type: email, label: Email, placeholder: name@example.com }
+      phone: { type: phone, label: Mobile number, placeholder: "+1 555 123 4567" }
+    actions:
+      - id: submit_contact
+        label: Continue
+        description: Save the contact details and move on.
+        requires: [email, phone]
+        next: review
+
+  - id: review
+    title: Review and confirm
+    goal: The candidate checks role, slot and contact details and confirms the booking.
+    agent_notes: Summarise role and time in one sentence. Confirm only after an explicit yes or a tap.
+    actions:
+      - id: confirm_booking
+        label: Confirm interview
+        description: Book the interview after the candidate explicitly agrees.
+        next: booked
+
+  - id: booked
+    title: Interview booked
+    goal: Tell the candidate a calendar invite is on its way to their email, wish them luck and end the call.
+    description: A calendar invite is on its way.
+    terminal: true
