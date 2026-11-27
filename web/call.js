@@ -90,13 +90,19 @@ function receiveSms(text) {
   }
 }
 
+function phoneVisibility(visible) {
+  $("companion").contentWindow?.postMessage({ source: "phone-sim", visible }, location.origin);
+}
+
 function openCompanion() {
   if (!$("companion").getAttribute("src")) $("companion").src = session.companion_path;
+  else phoneVisibility(true);
   $("companion").hidden = false;
   $("phone-back").hidden = false;
   $("phone-title").textContent = location.host;
 }
 $("phone-back").onclick = () => {
+  phoneVisibility(false);
   $("companion").hidden = true;
   $("phone-back").hidden = true;
   $("phone-title").textContent = "Messages";

@@ -1,127 +1,218 @@
 # Call Companion
 
-A voice agent that texts the caller a link to a companion page during the call. The caller can tap or type on the page, or just talk. Either way, the agent always knows whether the link is open, which page is showing, and what has been entered.
+A voice agent that shares a screen with the caller.
 
-Pages and voice share one definition. You write a flow with a system prompt and N pages. The framework generates the agent's per-page context, its tools, a Pipecat Flows node for each page, and (if you don't bring your own HTML) the on-screen UI.
+During a phone call, the agent texts the caller a link. The link opens a small companion page: the options, details and fields for the current step of the conversation. From then on the caller can **talk, tap or type**, whichever is easiest, and both sides stay in step:
 
-## Run it
+- Say "the afternoon one" and the page moves to the next step.
+- Tap a card and the agent knows, and carries on from there.
+- Type an email address instead of spelling it out loud, and the agent reads it back.
+
+The agent always knows whether the link is open, which page is showing and what has been entered, because it all goes through one shared session.
+
+You describe the conversation once, as a list of pages in a YAML file. The framework turns that into the agent's instructions and tools for each step, the page the caller sees, and the logic that keeps the two in sync. No Python is needed to add a new flow.
+
+Built on [Pipecat](https://github.com/pipecat-ai/pipecat) 1.17 and Pipecat Flows. Today the "phone call" runs in the browser; real phone numbers (Twilio) are the next step.
+
+## Try it
+
+You need [uv](https://docs.astral.sh/uv/) and API keys for OpenAI, Deepgram and ElevenLabs. A TypeSafe key is optional.
 
 ```bash
-cp .env.example .env        # pick providers/models and add their keys
+cp .env.example .env      # paste your keys in
 uv sync
-uv run call-companion       # http://localhost:7860
+uv run call-companion     # then open http://localhost:7860
 ```
 
-Pick a flow and press **Start call**. The agent greets you and "texts" a link to the phone in the middle panel. Tap the link to open the companion. The right panel shows exactly what the agent sees and which tools it has at each step. Tick **No microphone** to type the caller's lines instead of speaking. The link also works on a real phone on the same Wi-Fi; the URL is printed under the phone.
+Use `localhost`, not your LAN address: browsers only allow the microphone on `localhost` or https.
+
+### A five-minute demo
+
+1. Pick **Schedule a visit** and press **Start call**. Allow the microphone. Sam, the clinic assistant, greets you and says they've texted you a link.
+2. Look at the phone in the middle: the text message has arrived. Tap the link. The companion page opens on the phone. The agent doesn't interrupt you, but the right-hand panel shows that its context has changed: it now knows you're looking at "Choose a visit".
+3. Say "a follow-up, please". The page moves to the time slots on its own.
+4. Tap **Afternoon** on the phone instead of speaking. The agent acknowledges it and moves on to the review.
+5. Say "yes, book it". The page shows the confirmation and the agent wraps up.
+
+The right-hand panel is the point of the demo. It shows, at every step, exactly what the agent sees, which tools it has, and a log of who did what: 🗣 the agent by voice, 👆 the caller by tap, or ⚡ the classifier acting on the caller's words.
+
+Things worth trying:
+
+- Talk before opening the link. The agent nudges you to open it, and can text it again.
+- Tap one time slot while saying the other. Only one wins; the log shows the other as ignored.
+- Press **‹ Messages** on the phone to leave the page. The agent is told you switched away.
+- Tick **No microphone** to type your side of the call, which is handy in a meeting room.
+- Open the link on your real phone (same Wi-Fi). The URL is printed under the simulated phone.
+- The **Book a job interview** flow uses the built-in page design and has email and phone fields.
 
 `uv run pytest` runs the tests. They need no API keys.
 
-## Writing a flow
+## Build your own flow
 
-Make a folder `flows/<id>/` with a `flow.yaml`:
+A flow is a folder with a `flow.yaml`. This walks through a small one: confirming a delivery slot.
+
+**1. Create `flows/delivery/flow.yaml`** with who the agent is and where it starts:
 
 ```yaml
-id: visit
-title: Schedule a visit
-start: service
-view: views/app.html          # optional: your HTML mini-app for every page
-sms_text: "Here are your visit options:"
-respond_to_screen_actions: true   # optional: always (true) or never (false) speak after a tap; unset lets the classifier decide
+id: delivery
+title: Confirm a delivery
+description: Customer picks a delivery window.
+start: window
+sms_text: "Your delivery options:"
 system_prompt: |
-  You are Sam, the scheduling assistant for Northside Clinic...
+  You are Robin from Parcelly, calling to arrange tomorrow's delivery.
+  Be friendly and brief.
+```
 
+**2. Add the pages**, one per step. Each page says what the step is for (`goal`), what is on screen (`data`), and what can be done (`actions`). Every action is both a button on the page and a tool the agent can call:
+
+```yaml
 pages:
-  - id: time
-    title: Choose a time
-    goal: The caller picks a time slot for tomorrow.          # what the agent is trying to finish
-    data: { slots: [{ name: Morning, time: "9:30 AM" }, ...] } # shown on screen, visible to the agent
-    agent_notes: Map "the later one" to Afternoon.             # extra guidance for this step only
-    fields:                                                    # typed values; agent gets a set_fields tool
-      email: { type: email, label: Email }
-    actions:                                                   # each one is a screen button AND an agent tool
-      - id: choose_time
-        description: Select the caller's preferred time slot.
-        inputs: { slot: { type: choice, options: [Morning, Afternoon] } }
-        requires: []                                           # fields that must be filled first
-        next: review                                           # allowed destination
+  - id: window
+    title: Pick a delivery window
+    goal: The customer picks a window for tomorrow.
+    data:
+      windows:
+        - { name: Morning, time: "8 AM to 12 PM" }
+        - { name: Evening, time: "5 PM to 9 PM" }
+    actions:
+      - id: choose_window
+        description: Select the customer's delivery window.
+        inputs:
+          window: { type: choice, options: [Morning, Evening] }
+        next: notes
+
+  - id: notes
+    title: Anything we should know?
+    goal: The customer optionally adds delivery instructions, then confirms.
+    fields:
+      instructions: { type: text, label: Delivery instructions, required: false }
+    actions:
+      - id: confirm
+        label: Confirm delivery
+        description: Confirm the delivery with the chosen window.
+        next: done
+
   - id: done
-    title: Booked
+    title: You're all set
     goal: Say goodbye.
     terminal: true
 ```
 
-Input types are `choice`, `text`, `email`, `phone`, `number`, `boolean` and `date`. An action can set `voice: false` (screen only) or `screen: false` (agent only). `go_back` is built in.
+**3. Restart the server**, pick **Confirm a delivery** and call. Without a `view`, the built-in design is used: the `choice` options become cards, filled in from the `data` entries with the same `name`, and fields become inputs.
 
-There are two ways to show a page:
+**4. Optional: give the agent per-step hints** with `agent_notes`, for example `Map "after work" to Evening.`
 
-- **Built-in UI.** Leave out `view`. Choice actions become tappable cards (matched to `data` entries by `name`), fields become inputs, other actions become buttons, and confirmation pages show a summary. See `flows/interview`.
-- **Your own HTML.** Set `view` on a page or on the whole flow, and include the SDK. See `flows/visit/views/app.html`.
+**5. Optional: bring your own page design.** Add `view: views/app.html` to the flow (or to one page) and write plain HTML that uses the SDK. The page receives the current state and calls the same actions as the agent:
 
 ```html
 <script src="/static/companion-sdk.js"></script>
 <script>
-  Companion.onState(state => render(state.current, state.answers));
-  await Companion.act("choose_time", { slot: "Morning" });  // same path as the agent's tool
-  await Companion.setFields({ email });                       // visible to the agent right away
+  Companion.onState((state) => render(state.current, state.answers));
+  // on a tap:
+  await Companion.act("choose_window", { window: "Evening" });
+  await Companion.setFields({ instructions: "Leave it with the neighbour" });
 </script>
 ```
 
-You don't need to change any Python to add a flow.
+`flows/visit/views/app.html` is a complete example.
 
-## Models
+## Reference
 
-Speech-to-text, the LLM, text-to-speech and an optional classifier are configured separately in `call_companion/services.py`. You change them with env vars, and a flow can override them in its own `flow.yaml`:
+### `flow.yaml`
 
-| Stage | Default | Alternatives |
-|---|---|---|
-| STT | `deepgram-flux` · `flux-general-en`: transcription plus built-in end-of-turn detection | `flux-general-multi`, `deepgram` · `nova-3` |
-| LLM | `openai` · `gpt-6-luna` over the Responses API (WebSocket), lowest reasoning effort unless `LLM_REASONING_EFFORT` is set | `gpt-5.6-luna`, any OpenAI-compatible endpoint via `LLM_BASE_URL`, `anthropic` · `claude-haiku-5-5` |
-| TTS | `elevenlabs` · `eleven_v4_turbo` (via ElevenLabs Text-to-Dialogue; Flash/Turbo 2.5 use the regular stream) | `eleven_flash_v2_5`, `openai` · `gpt-4o-mini-tts` |
-| Classifier | `jev` (TypeSafe), on whenever `TYPESAFE_API_KEY` is set | `none` |
+| Key | Meaning |
+|---|---|
+| `id`, `title`, `description` | Identify the flow; `title` and `description` appear in the flow picker. |
+| `system_prompt` | Who the agent is and what the call is for. |
+| `start` | The id of the first page. |
+| `sms_text` | The text message sent with the link. |
+| `view` | Optional HTML file used for every page. |
+| `respond_to_screen_actions` | `true`: always speak after a tap. `false`: never. Unset: the classifier decides, or always speak if there is no classifier. |
+| `voice` | Optional per-flow model overrides, e.g. `llm: { model: gpt-5.6-luna }`. |
+| `pages` | The steps, below. |
 
-```yaml
-# flow.yaml
-voice:
-  llm: { model: gpt-5.6-luna }
-  tts: { voice: <elevenlabs voice id> }
-```
+### Pages
 
-Pipecat is pinned at 1.17.0.
+| Key | Meaning |
+|---|---|
+| `id`, `title` | Page identity; the title is shown to the caller and the agent. |
+| `goal` | What this step must achieve. The agent works towards it. |
+| `description` | Optional text shown under the title. |
+| `data` | Anything shown on screen. The agent sees it too. |
+| `agent_notes` | Instructions for the agent on this step only. |
+| `fields` | Typed values, keyed by name. The agent gets a `set_fields` tool for them. |
+| `actions` | What can be done on this page, below. |
+| `view` | Optional HTML for this page, overriding the flow's. |
+| `terminal` | The flow ends here. |
+| `allow_back` | Whether `go_back` is offered (default `true`). |
 
-To add a provider, write a builder decorated with `@register("tts", "cartesia", keys=("CARTESIA_API_KEY",), default_model=...)`. The call screen shows which models each session is using.
+### Actions
+
+| Key | Meaning |
+|---|---|
+| `id` | Tool and button name. `go_back` and `set_fields` are built in. |
+| `label` | Button text. |
+| `description` | What the action does; this is the agent's tool description. |
+| `inputs` | Values the action takes, keyed by name. |
+| `requires` | Page fields that must be filled first. |
+| `next` | The page shown afterwards. |
+| `voice` / `screen` | Set either to `false` to offer the action only on screen or only to the agent. |
+
+Inputs and fields have a `type` (`choice`, `text`, `email`, `phone`, `number`, `boolean`, `date`), plus optional `label`, `description`, `options` (for `choice`), `required` (default `true`), `pattern` and `placeholder`.
+
+### Models and settings
+
+Set in `.env` (see `.env.example`). A flow can override any of these in its `voice:` block.
+
+| Stage | Default | Other options | Settings |
+|---|---|---|---|
+| Speech-to-text | `deepgram-flux` · `flux-general-en` (detects end of turn too) | `deepgram` · `nova-3` | `STT_PROVIDER`, `STT_MODEL` |
+| LLM | `openai` · `gpt-6-luna` via the Responses API, lowest reasoning effort | `gpt-5.6-luna`; `anthropic` · `claude-haiku-5-5`; any OpenAI-compatible endpoint | `LLM_PROVIDER`, `LLM_MODEL`, `LLM_REASONING_EFFORT`, `LLM_BASE_URL` |
+| Text-to-speech | `elevenlabs` · `eleven_v4_turbo` | `eleven_flash_v2_5`; `openai` · `gpt-4o-mini-tts` | `TTS_PROVIDER`, `TTS_MODEL`, `TTS_VOICE` |
+| Classifier | `jev` (TypeSafe), on whenever `TYPESAFE_API_KEY` is set | `none` | `CLASSIFIER_PROVIDER`, `CLASSIFIER_MODEL`, `INTENT_CONFIDENCE` (0.8), `RESPOND_CONFIDENCE` (0.5) |
+
+New providers are added in `call_companion/services.py` with `@register("tts", "name", keys=(...))`.
+
+### Code
+
+| File | Role |
+|---|---|
+| `call_companion/spec.py` | The `flow.yaml` format and its validation. |
+| `call_companion/session.py` | Per-call state. Every change, from a tap or the agent, goes through `CallSession.apply()`. |
+| `call_companion/flow.py` | Turns each page into a Pipecat Flows node (instructions and tools) and keeps it in sync with the screen. |
+| `call_companion/judge.py` | The classifier's two decisions, described below. |
+| `call_companion/services.py` | The speech-to-text, LLM, text-to-speech and classifier choices. |
+| `call_companion/bot.py` | The voice pipeline. Nothing in it is specific to a flow. |
+| `call_companion/server.py` | Web server: sessions, the call connection, the companion link. |
+| `web/` | The call simulator, the companion page with its built-in design, and the SDK for custom views. |
 
 ## How it works
 
 ```
- browser call  ──WebRTC──▶  Pipecat: STT → LLM ⇄ FlowManager → TTS
-                                         │ tool call
- companion page ──WS──▶  CallSession.apply()  ◀── one lock, one page_token
-                              │ state event
-                              ├──▶ companion pages + call console (WS)
-                              └──▶ CompanionFlow → FlowManager.set_node_from_config()
+ caller's voice ──▶  speech-to-text → LLM ⇄ Pipecat Flows → text-to-speech ──▶ caller's ear
+                                       │ tool call
+ companion page ──▶  CallSession.apply()   ◀── one lock, one page token
+                          │ state change
+                          ├──▶ companion page and call console
+                          └──▶ the agent's current step (Flows node)
 ```
 
-| File | Role |
-|---|---|
-| `call_companion/spec.py` | The authoring contract. Pydantic models and graph validation for `flow.yaml`. |
-| `call_companion/session.py` | Per-call state: link sent/opened/visible, current page, values, history. `apply()` validates every screen and voice action. |
-| `call_companion/flow.py` | Builds a Pipecat Flows node per page (context message and tools) and syncs screen events into the flow. |
-| `call_companion/judge.py` | Fast classifier decisions around the LLM: apply a clear spoken choice, and decide whether to speak after a tap. |
-| `call_companion/bot.py` | The pipeline: SmallWebRTC, Deepgram, OpenAI, ElevenLabs or OpenAI TTS. Nothing in it is specific to a flow. |
-| `call_companion/server.py` | FastAPI routes: sessions, WebRTC signalling, the companion link and WebSockets. |
-| `web/` | Call simulator, companion shell with the built-in renderer, and the view SDK. |
+**One session, two ways in.** A tap on the page and a tool call by the agent end up in the same place: `CallSession.apply()`. It validates the input, records it, moves to the next page, and tells everyone, so the page and the agent can never disagree about where the call is.
 
-Behaviours that matter:
+**One step at a time.** Each page becomes a Pipecat Flows node. The agent's instructions contain only the current page: its goal, what's on screen, what's been entered so far. Its tools are only that page's actions. A smaller context makes a fast model more reliable and keeps it from jumping ahead.
 
-- **Before the link opens**, the agent is in a `waiting_for_link` node with a `resend_link` tool. When the link opens, the first page's node is set with `respond_immediately: False`, so the agent knows what's on screen but doesn't interrupt.
-- **Voice:** the tool calls `session.apply(...)`, then returns the next node, and Pipecat Flows transitions after the tool result.
-- **Tap:** `session.apply(...)` runs, then the bridge calls `set_node_from_config`. Typed field values and switching away from the tab are added as silent context notes.
-- **Classifier (Jev), when `TYPESAFE_API_KEY` is set:**
-  - *Spoken choices.* After each caller turn, Jev is asked in one request which option on the screen matches their words, and whether they clearly chose at all. If it is sure of both, the action is applied straight away (`source: "intent"`), so the screen moves while the LLM is still starting its reply. When the LLM then calls the same tool, it gets "already done" instead of a second transition. Actions that need typed values are left to the LLM.
-  - *Speaking after a tap.* After a tap or a typed value, the page node is set silently and Jev decides whether a short spoken reply helps. It stays quiet if the caller has started talking or the screen has moved again. `respond_to_screen_actions: true/false` in a flow overrides this.
-  - Every decision shows up in the call console's activity log with its confidence and latency. A failed or slow classifier never blocks the call; the LLM path still works.
-- **Races:** every tool is bound to the page and `page_token` it was generated for. If a tap and a spoken choice arrive together, one of them wins and the other gets `status: "stale"` with the current screen, so the agent can recover without a double transition.
+**Quiet updates.** When the caller opens the link, switches away, or types into a field, the agent's context is updated without making it speak. It would be strange for the agent to announce "I see you've opened the page" while the caller is mid-sentence.
 
-## Next: phone delivery
+**Races.** The caller can tap at the same moment the agent acts on what they said. Every tool is tied to the page it was created for, so whichever arrives first wins and the other is told "the screen has already moved", along with what's on screen now. There is never a double step.
 
-Swap the SmallWebRTC transport for Pipecat's Twilio websocket serializer, and send `/c/{session_id}` by SMS instead of the simulated message. `CallSession`, the flows and the companion pages stay the same.
+**A classifier for the small decisions.** An LLM turn is slow for a yes/no question. With a TypeSafe key set, [Jev](https://docs.typesafe.ai) makes two of them in a few hundred milliseconds:
+
+- *What did the caller just pick?* After each caller turn, Jev is asked which option on screen matches their words, and whether they clearly chose at all. If it's sure of both, the page moves right away, while the LLM is still starting its reply. When the LLM then calls the same tool, it is told "already done".
+- *Should the agent speak after this tap?* Picking a slot deserves a word; typing half an email doesn't.
+
+If the classifier is off, slow or fails, nothing breaks: the LLM handles everything as before. Each decision appears in the call console with its confidence and timing.
+
+## Next: real phone calls
+
+Swap the browser connection for Pipecat's Twilio transport and send the companion link by SMS instead of the simulated message. The session, flows and companion pages stay the same. See `CALL_COMPANION_PLAN.md` for the original plan.

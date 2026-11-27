@@ -58,9 +58,17 @@ function connect() {
   };
 }
 
-document.addEventListener("visibilitychange", () => {
-  if (ws?.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: "visibility", visible: document.visibilityState === "visible" }));
+function reportVisibility(visible) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "visibility", visible }));
+}
+document.addEventListener("visibilitychange", () => reportVisibility(document.visibilityState === "visible"));
+
+// The call simulator's phone hides this page in an iframe, which the browser
+// doesn't count as hidden, so the simulator says so itself.
+window.addEventListener("message", (event) => {
+  const msg = event.data;
+  if (event.source === window.parent && event.origin === location.origin && msg?.source === "phone-sim") {
+    reportVisibility(Boolean(msg.visible));
   }
 });
 
