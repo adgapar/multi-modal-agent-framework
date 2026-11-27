@@ -5,7 +5,7 @@ Each stage has a provider and a model. Defaults come from environment variables
 its ``flow.yaml``. New providers are added with ``@register("stt", "name")``.
 
     STT_PROVIDER=deepgram-flux   STT_MODEL=flux-general-en
-    LLM_PROVIDER=openai          LLM_MODEL=gpt-6-luna   LLM_REASONING_EFFORT=low
+    LLM_PROVIDER=openai          LLM_MODEL=gpt-6-luna   LLM_REASONING_EFFORT=<none|low|...>
     TTS_PROVIDER=elevenlabs      TTS_MODEL=eleven_v4_turbo  TTS_VOICE=<voice id>
     CLASSIFIER_PROVIDER=jev      CLASSIFIER_MODEL=<jev model>
 
@@ -43,7 +43,7 @@ class VoiceConfig:
     def from_env(cls) -> VoiceConfig:
         env = os.getenv
         llm_options: dict[str, Any] = {}
-        if effort := env("LLM_REASONING_EFFORT", "low"):
+        if effort := env("LLM_REASONING_EFFORT"):
             llm_options["reasoning_effort"] = effort
         if base_url := env("LLM_BASE_URL"):
             llm_options["base_url"] = base_url
@@ -186,17 +186,33 @@ def _deepgram(c: ServiceConfig):
 
 @register("llm", "openai", keys=("OPENAI_API_KEY",), default_model="gpt-6-luna")
 def _openai_llm(c: ServiceConfig):
-    from pipecat.services.openai.llm import OpenAILLMService
-
     options = dict(c.options)
     base_url = options.pop("base_url", None)
-    extra = {}
-    if effort := options.pop("reasoning_effort", None):
-        extra["reasoning_effort"] = effort
-    return OpenAILLMService(
+    effort = options.pop("reasoning_effort", None)
+    if base_url:
+        # OpenAI-compatible endpoints generally speak Chat Completions only.
+        from pipecat.services.openai.llm import OpenAILLMService
+
+        return OpenAILLMService(
+            api_key=os.environ["OPENAI_API_KEY"],
+            base_url=base_url,
+            settings=OpenAILLMService.Settings(
+                model=c.model, extra={"reasoning_effort": effort} if effort else {}, **options
+            ),
+        )
+    # The Responses API over a WebSocket: Pipecat's recommended path for real-time
+    # voice, and the only OpenAI API where Luna models take tools *and* reasoning.
+    # With no effort set, Pipecat sends the model's lowest (``none`` for Luna).
+    from pipecat.services.openai.responses.llm import (
+        OpenAIResponsesLLMService,
+        OpenAIResponsesReasoningConfig,
+    )
+
+    if effort:
+        options["reasoning"] = OpenAIResponsesReasoningConfig(effort=effort)
+    return OpenAIResponsesLLMService(
         api_key=os.environ["OPENAI_API_KEY"],
-        base_url=base_url,
-        settings=OpenAILLMService.Settings(model=c.model, extra=extra, **options),
+        settings=OpenAIResponsesLLMService.Settings(model=c.model, **options),
     )
 
 
@@ -216,13 +232,20 @@ def _anthropic_llm(c: ServiceConfig):
 
 @register("tts", "elevenlabs", keys=("ELEVENLABS_API_KEY",), default_model="eleven_v4_turbo")
 def _elevenlabs(c: ServiceConfig):
+    voice = c.voice or "21m00Tcm4TlvDq8ikWAM"
+    if c.model.startswith(("eleven_v3", "eleven_v4")):
+        # v3/v4 models are only served by the Text-to-Dialogue WebSocket.
+        from pipecat.services.elevenlabs.dialogue.tts import ElevenLabsDialogueTTSService
+
+        return ElevenLabsDialogueTTSService(
+            api_key=os.environ["ELEVENLABS_API_KEY"],
+            settings=ElevenLabsDialogueTTSService.Settings(model=c.model, voice=voice, **c.options),
+        )
     from pipecat.services.elevenlabs.tts import ElevenLabsTTSService
 
     return ElevenLabsTTSService(
         api_key=os.environ["ELEVENLABS_API_KEY"],
-        settings=ElevenLabsTTSService.Settings(
-            model=c.model, voice=c.voice or "21m00Tcm4TlvDq8ikWAM", **c.options
-        ),
+        settings=ElevenLabsTTSService.Settings(model=c.model, voice=voice, **c.options),
     )
 
 

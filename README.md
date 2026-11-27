@@ -75,8 +75,8 @@ Speech-to-text, the LLM, text-to-speech and an optional classifier are configure
 | Stage | Default | Alternatives |
 |---|---|---|
 | STT | `deepgram-flux` · `flux-general-en`: transcription plus built-in end-of-turn detection | `flux-general-multi`, `deepgram` · `nova-3` |
-| LLM | `openai` · `gpt-6-luna`, `reasoning_effort: low` | `gpt-5.6-luna`, any OpenAI-compatible endpoint via `LLM_BASE_URL`, `anthropic` · `claude-haiku-5-5` |
-| TTS | `elevenlabs` · `eleven_v4_turbo` | `eleven_flash_v2_5`, `openai` · `gpt-4o-mini-tts` |
+| LLM | `openai` · `gpt-6-luna` over the Responses API (WebSocket), lowest reasoning effort unless `LLM_REASONING_EFFORT` is set | `gpt-5.6-luna`, any OpenAI-compatible endpoint via `LLM_BASE_URL`, `anthropic` · `claude-haiku-5-5` |
+| TTS | `elevenlabs` · `eleven_v4_turbo` (via ElevenLabs Text-to-Dialogue; Flash/Turbo 2.5 use the regular stream) | `eleven_flash_v2_5`, `openai` · `gpt-4o-mini-tts` |
 | Classifier | `jev` (TypeSafe), on whenever `TYPESAFE_API_KEY` is set | `none` |
 
 ```yaml

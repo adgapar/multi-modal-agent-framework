@@ -52,6 +52,15 @@ app = FastAPI(title="Call Companion", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 
+@app.middleware("http")
+async def no_stale_assets(request, call_next):
+    # Pages and views are edited while the server runs; make browsers (and the
+    # nested companion iframes) revalidate instead of reusing an old copy.
+    response = await call_next(request)
+    response.headers.setdefault("Cache-Control", "no-cache")
+    return response
+
+
 def get_session(session_id: str) -> CallSession:
     session = SESSIONS.get(session_id)
     if session is None:

@@ -183,6 +183,15 @@ async function getMic() {
     const dest = ctx.createMediaStreamDestination();
     return dest.stream;
   }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    // Browsers only allow the microphone on localhost or https.
+    const local = `${location.protocol}//localhost:${location.port}${location.pathname}`;
+    throw new Error(
+      window.isSecureContext
+        ? "This browser does not allow microphone access. Tick “No microphone” to type instead."
+        : `The browser blocks the microphone on ${location.host}. Open ${local} on this computer, or tick “No microphone” to type instead.`
+    );
+  }
   return navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   });

@@ -29,7 +29,7 @@ def test_defaults(env):
         "tts": "elevenlabs · eleven_v4_turbo",
         "classifier": "off",
     }
-    assert config.llm.options == {"reasoning_effort": "low"}
+    assert config.llm.options == {}
     assert set(missing_keys(config)) == {"DEEPGRAM_API_KEY", "OPENAI_API_KEY", "ELEVENLABS_API_KEY"}
 
 
@@ -71,3 +71,13 @@ def test_classifier_runs_whenever_its_key_is_set(env):
     assert build_classifier(config.merged({"classifier": {"provider": "none"}})) is None
     env.setenv("CLASSIFIER_PROVIDER", "off")
     assert build_classifier(VoiceConfig.from_env()) is None
+
+
+def test_service_classes_match_the_models(env):
+    for k in KEYS:
+        env.setenv(k, "test")
+    names = lambda stage, c: type(build(stage, c)).__name__
+    assert names("llm", ServiceConfig("openai")) == "OpenAIResponsesLLMService"
+    assert names("llm", ServiceConfig("openai", options={"base_url": "http://x/v1"})) == "OpenAILLMService"
+    assert names("tts", ServiceConfig("elevenlabs")) == "ElevenLabsDialogueTTSService"
+    assert names("tts", ServiceConfig("elevenlabs", "eleven_flash_v2_5")) == "ElevenLabsTTSService"
