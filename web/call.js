@@ -8,6 +8,7 @@ const el = (tag, props = {}, ...children) => {
 };
 
 let flows = [];
+let selectedFlow = null;
 let session = null;
 let pc = null;
 let ws = null;
@@ -23,9 +24,12 @@ async function init() {
   flows = flowList;
   lanBase = info.lan_base || null;
   const saved = localStorageGet("flow");
-  $("flow").replaceChildren(...flows.map((f) => el("option", { value: f.id, selected: f.id === saved }, `${f.title} (${f.pages} pages)`)));
-  showFlowDesc();
+  selectedFlow = flows.some((f) => f.id === saved) ? saved : flows[0]?.id;
+  renderFlows();
   $("nomic").checked = localStorageGet("nomic") === "1";
+  resetPhone();
+  tickClock();
+  setInterval(tickClock, 15000);
 }
 
 function localStorageGet(key) {
@@ -35,15 +39,32 @@ function localStorageSet(key, value) {
   try { localStorage.setItem(`cc:${key}`, value); } catch {}
 }
 
-function showFlowDesc() {
-  const flow = flows.find((f) => f.id === $("flow").value);
-  $("flow-desc").textContent = flow?.description || "";
+function renderFlows() {
+  $("flows").replaceChildren(
+    ...flows.map((f) =>
+      el(
+        "button",
+        {
+          className: "flow-card" + (f.id === selectedFlow ? " selected" : ""),
+          role: "radio",
+          ariaChecked: String(f.id === selectedFlow),
+          onclick: () => {
+            selectedFlow = f.id;
+            localStorageSet("flow", f.id);
+            renderFlows();
+          },
+        },
+        el("strong", {}, f.title, el("em", {}, `${f.pages} pages`)),
+        f.description && el("span", {}, f.description),
+      ),
+    ),
+  );
 }
-$("flow").onchange = () => {
-  localStorageSet("flow", $("flow").value);
-  showFlowDesc();
-};
 $("nomic").onchange = () => localStorageSet("nomic", $("nomic").checked ? "1" : "0");
+
+function tickClock() {
+  $("clock").textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "");
+}
 
 function setStatus(text, on) {
   $("call-status").textContent = text;
@@ -60,18 +81,77 @@ function line(role, text, extra = "") {
   const who = role === "agent" ? "Agent" : role === "caller" ? "Caller" : "";
   const node = el("div", { className: `line ${role} ${extra}` }, who && el("span", { className: "who" }, who), text);
   $("transcript").append(node);
-  node.scrollIntoView({ block: "nearest" });
+  node.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
 function activity(text, kind = "") {
   const t = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const item = el("li", { className: kind }, el("time", {}, t), text);
-  $("activity").prepend(item);
+  $("activity").prepend(el("li", { className: kind }, el("time", {}, t), text));
+}
+
+function showServices(services) {
+  const names = { stt: "STT", llm: "LLM", tts: "TTS", classifier: "Classifier" };
+  $("services").replaceChildren(
+    ...Object.entries(services || {}).map(([k, v]) => el("span", { className: "chip" }, `${names[k] || k} `, el("b", {}, v))),
+  );
+}
+
+// --------------------------------------------------------------- call timer
+let timer = null;
+function startTimer() {
+  const started = Date.now();
+  $("call-timer").hidden = false;
+  clearInterval(timer);
+  timer = setInterval(() => {
+    const s = Math.floor((Date.now() - started) / 1000);
+    $("call-timer").textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  }, 500);
+}
+function stopTimer() {
+  clearInterval(timer);
+}
+
+// ------------------------------------------------- voice orb (audio levels)
+let audioCtx = null;
+const meters = {};
+let meterFrame = null;
+
+function meter(name, stream) {
+  if (!audioCtx || !stream?.getAudioTracks().length) return;
+  const analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 512;
+  audioCtx.createMediaStreamSource(stream).connect(analyser);
+  meters[name] = { analyser, data: new Uint8Array(analyser.fftSize), level: 0 };
+  if (!meterFrame) meterFrame = requestAnimationFrame(drawMeters);
+}
+
+function drawMeters() {
+  const orb = $("orb");
+  for (const [name, m] of Object.entries(meters)) {
+    m.analyser.getByteTimeDomainData(m.data);
+    let peak = 0;
+    for (const v of m.data) peak = Math.max(peak, Math.abs(v - 128));
+    const target = Math.min(1, peak / 50);
+    m.level += (target - m.level) * (target > m.level ? 0.5 : 0.12); // fast attack, slow release
+    orb.style.setProperty(`--${name}-level`, m.level.toFixed(3));
+  }
+  meterFrame = requestAnimationFrame(drawMeters);
+}
+
+function stopMeters() {
+  cancelAnimationFrame(meterFrame);
+  meterFrame = null;
+  for (const key of Object.keys(meters)) delete meters[key];
+  $("orb").style.removeProperty("--agent-level");
+  $("orb").style.removeProperty("--caller-level");
+  $("orb").classList.remove("live");
+  audioCtx?.close();
+  audioCtx = null;
 }
 
 // ------------------------------------------------------------------- phone
 function resetPhone() {
-  $("sms").replaceChildren(el("p", { className: "muted small center" }, "No messages yet"));
+  $("sms").replaceChildren(el("p", { className: "empty muted" }, "No messages yet"));
   $("companion").hidden = true;
   $("companion").removeAttribute("src");
   $("phone-back").hidden = true;
@@ -81,12 +161,26 @@ function resetPhone() {
 
 function receiveSms(text) {
   const path = session.companion_path;
-  $("sms").querySelector(".center")?.remove();
-  const link = el("a", { href: path, onclick: (e) => { e.preventDefault(); openCompanion(); } }, `${location.host}${path}`);
-  $("sms").append(el("div", { className: "bubble" }, text, " ", link));
+  const flow = flows.find((f) => f.id === selectedFlow);
+  const sms = $("sms");
+  if (sms.querySelector(".empty")) {
+    sms.replaceChildren(
+      el("div", { className: "sms-sender" }, el("div", { className: "avatar" }, (flow?.title || "C")[0]), flow?.title || "Companion"),
+    );
+  }
+  const open = (e) => { e.preventDefault(); openCompanion(); };
+  sms.append(
+    el("div", { className: "bubble" }, text),
+    el(
+      "a",
+      { className: "link-card", href: path, onclick: open },
+      el("div", { className: "art" }, (flow?.title || "C")[0]),
+      el("div", { className: "meta" }, el("strong", {}, flow?.title || "Companion"), el("span", {}, `${location.host}${path}`)),
+    ),
+  );
   if (lanBase) {
     const url = `${lanBase}${path}`;
-    $("lan-link").replaceChildren("Or open on a real phone (same Wi-Fi): ", el("a", { href: url, target: "_blank" }, url));
+    $("lan-link").replaceChildren("Open on a real phone (same Wi-Fi): ", el("a", { href: url, target: "_blank" }, url));
   }
 }
 
@@ -117,9 +211,9 @@ function connectFeed() {
 
 function describeCause(cause, state) {
   switch (cause.kind) {
-    case "link_sent": return ["Companion link texted to caller", ""];
-    case "link_opened": return [cause.first ? "Caller opened the companion link — agent context updated silently" : "Companion reconnected", "screen"];
-    case "visibility": return [cause.visible ? "Caller returned to the companion page" : "Caller left the companion page", "screen"];
+    case "link_sent": return ["Companion link texted to the caller", ""];
+    case "link_opened": return [cause.first ? "Caller opened the link. Agent context updated silently" : "Companion reconnected", "screen"];
+    case "visibility": return [cause.visible ? "Caller came back to the companion page" : "Caller left the companion page", "screen"];
     case "action": {
       const how = { voice: "🗣 Agent (voice)", intent: "⚡ Classifier (caller's words)", screen: "👆 Caller (screen)" }[cause.source] || cause.source;
       const inputs = Object.keys(cause.inputs || {}).length ? ` ${JSON.stringify(cause.inputs)}` : "";
@@ -155,9 +249,6 @@ function handle(msg) {
       $("prompt").classList.add("flash");
       break;
     }
-    case "tool":
-      if (msg.result.status !== "ok") activity(`Agent tool ${msg.action} → ${msg.result.status}: ${msg.result.message}`, "stale");
-      break;
     case "judge": {
       const pct = `${Math.round(msg.confidence * 100)}%`;
       if (msg.kind === "intent") {
@@ -168,11 +259,18 @@ function handle(msg) {
       }
       break;
     }
+    case "tool":
+      if (msg.result.status !== "ok") activity(`Agent tool ${msg.action} → ${msg.result.status}: ${msg.result.message}`, "stale");
+      break;
     case "screen_action":
       if (msg.result.status === "stale") activity(`Screen tap ${msg.action} ignored: ${msg.result.message}`, "stale");
       break;
     case "call":
-      if (msg.status === "connected") { setStatus("On call", true); line("event", "Call connected"); }
+      if (msg.status === "connected") {
+        setStatus("On call", true);
+        startTimer();
+        $("orb").classList.add("live");
+      }
       if (msg.status === "ended") { line("event", "Call ended"); endCall(false); }
       break;
     case "error":
@@ -185,17 +283,15 @@ function handle(msg) {
 async function getMic() {
   if ($("nomic").checked) {
     // Silent track so the WebRTC call still carries audio both ways.
-    const ctx = new AudioContext();
-    const dest = ctx.createMediaStreamDestination();
-    return dest.stream;
+    return audioCtx.createMediaStreamDestination().stream;
   }
   if (!navigator.mediaDevices?.getUserMedia) {
     // Browsers only allow the microphone on localhost or https.
     const local = `${location.protocol}//localhost:${location.port}${location.pathname}`;
     throw new Error(
       window.isSecureContext
-        ? "This browser does not allow microphone access. Tick “No microphone” to type instead."
-        : `The browser blocks the microphone on ${location.host}. Open ${local} on this computer, or tick “No microphone” to type instead.`
+        ? "This browser does not allow microphone access. Turn on “No microphone” to type instead."
+        : `The browser blocks the microphone on ${location.host}. Open ${local} on this computer, or turn on “No microphone” to type instead.`
     );
   }
   return navigator.mediaDevices.getUserMedia({
@@ -217,6 +313,17 @@ function iceGathered(peer) {
   });
 }
 
+function setCalling(on) {
+  $("start").hidden = on;
+  $("hangup").hidden = !on;
+  $("mute").hidden = !on || $("nomic").checked;
+  $("say-text").disabled = !on;
+  $("say").querySelector("button").disabled = !on;
+  $("flows").classList.toggle("locked", on);
+  $("flows").querySelectorAll("button").forEach((b) => (b.disabled = on));
+  $("nomic").disabled = on;
+}
+
 async function startCall() {
   warn("");
   $("start").disabled = true;
@@ -224,25 +331,32 @@ async function startCall() {
   $("transcript").replaceChildren();
   $("activity").replaceChildren();
   resetPhone();
+  const flow = flows.find((f) => f.id === selectedFlow);
+  $("call-name").textContent = flow?.title || "Call";
   try {
+    audioCtx = new AudioContext(); // created on the click, so the browser lets it play
     const res = await fetch("/api/sessions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ flow_id: $("flow").value }),
+      body: JSON.stringify({ flow_id: selectedFlow }),
     }).then((r) => r.json());
     session = res;
+    showServices(res.services);
     if (res.missing_keys?.length) throw new Error(`Server is missing API keys: ${res.missing_keys.join(", ")}. Add them to .env and restart.`);
     connectFeed();
-    if (res.services) line("event", `STT ${res.services.stt} · LLM ${res.services.llm} · TTS ${res.services.tts} · Classifier ${res.services.classifier}`);
 
     mic = await getMic();
+    if (!$("nomic").checked) meter("caller", mic);
     pc = new RTCPeerConnection();
     pc.addTransceiver(mic.getAudioTracks()[0], { direction: "sendrecv" });
     pc.addTransceiver("video", { direction: "sendrecv" });
     const dc = pc.createDataChannel("chat", { ordered: true });
     dc.onopen = () => { pingTimer = setInterval(() => dc.readyState === "open" && dc.send(`ping: ${Date.now()}`), 1000); };
     pc.ontrack = (event) => {
-      if (event.track.kind === "audio") $("bot-audio").srcObject = event.streams[0] || new MediaStream([event.track]);
+      if (event.track.kind !== "audio") return;
+      const stream = event.streams[0] || new MediaStream([event.track]);
+      $("bot-audio").srcObject = stream;
+      meter("agent", stream);
     };
     pc.onconnectionstatechange = () => {
       if (["failed", "closed"].includes(pc?.connectionState)) endCall(false);
@@ -256,13 +370,7 @@ async function startCall() {
     });
     if (!answer.ok) throw new Error((await answer.json()).detail || "Could not start the call");
     await pc.setRemoteDescription(await answer.json());
-
-    $("start").hidden = true;
-    $("hangup").hidden = false;
-    $("mute").hidden = $("nomic").checked;
-    $("say-text").disabled = false;
-    $("say").querySelector("button").disabled = false;
-    $("flow").disabled = true;
+    setCalling(true);
   } catch (err) {
     warn(err.message || String(err));
     endCall(false);
@@ -276,15 +384,12 @@ function endCall(byUser = true) {
   if (pc) { const p = pc; pc = null; p.close(); }
   mic?.getTracks().forEach((t) => t.stop());
   mic = null;
-  $("start").hidden = false;
+  stopTimer();
+  stopMeters();
+  setCalling(false);
   $("start").textContent = "New call";
-  $("hangup").hidden = true;
-  $("mute").hidden = true;
-  $("say-text").disabled = true;
-  $("say").querySelector("button").disabled = true;
-  $("flow").disabled = false;
-  if (byUser) setStatus("Ended", false);
-  else if ($("call-status").textContent !== "Flow complete") setStatus("Ended", false);
+  $("mute").classList.remove("on");
+  if (byUser || $("call-status").textContent !== "Flow complete") setStatus("Ended", false);
 }
 
 $("start").onclick = startCall;
@@ -293,7 +398,8 @@ $("mute").onclick = () => {
   const track = mic?.getAudioTracks()[0];
   if (!track) return;
   track.enabled = !track.enabled;
-  $("mute").textContent = track.enabled ? "Mute" : "Unmute";
+  $("mute").classList.toggle("on", !track.enabled);
+  $("mute").title = track.enabled ? "Mute" : "Unmute";
 };
 $("say").onsubmit = (event) => {
   event.preventDefault();

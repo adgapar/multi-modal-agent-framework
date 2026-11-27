@@ -6,7 +6,7 @@ import yaml
 from call_companion.check import main, problems
 from call_companion.spec import FlowSpec
 
-README = (Path(__file__).parent.parent / "README.md").read_text()
+GUIDE = (Path(__file__).parent.parent / "docs" / "flows.md").read_text()
 
 
 def write_flow(tmp_path, data, folder="delivery"):
@@ -17,7 +17,7 @@ def write_flow(tmp_path, data, folder="delivery"):
 
 
 def readme_flow():
-    blocks = re.findall(r"```yaml\n(.*?)```", README, re.S)
+    blocks = re.findall(r"```yaml\n(.*?)```", GUIDE, re.S)
     return yaml.safe_load(blocks[0] + blocks[1])
 
 

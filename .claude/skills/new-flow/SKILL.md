@@ -3,7 +3,7 @@ name: new-flow
 description: Create or change a Call Companion flow (flows/<id>/flow.yaml, its pages, actions and optional HTML view). Use when asked to build, add, edit or review a flow, a page of one, or a companion view.
 ---
 
-A flow is one phone conversation, split into pages. Each page is a single step the caller sees on their phone; its actions are both buttons on that page and tools the voice agent calls. The format is documented in the README's **Reference** section and enforced by `call_companion/spec.py`; `flows/visit` (custom HTML view) and `flows/interview` (built-in UI, typed fields) are working examples.
+A flow is one phone conversation, split into pages. Each page is a single step the caller sees on their phone; its actions are both buttons on that page and tools the voice agent calls. The format is documented in `docs/flows.md` (guide, reference, design notes) and enforced by `call_companion/spec.py`; `flows/visit` (custom HTML view) and `flows/interview` (built-in UI, typed fields) are working examples.
 
 ## Steps
 

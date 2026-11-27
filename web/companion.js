@@ -148,6 +148,8 @@ function summary(rows) {
   return dl;
 }
 
+let lastRendered = null;
+
 function renderBuiltin() {
   const page = state.current;
   const root = $("builtin");
@@ -264,7 +266,9 @@ function renderBuiltin() {
   // Keep focus and caret if the user is typing while an update arrives.
   const focused = document.activeElement?.id;
   const caret = document.activeElement?.selectionStart;
-  root.replaceChildren(...nodes);
+  const fresh = page.id !== lastRendered; // slide in only when the step changes
+  lastRendered = page.id;
+  root.replaceChildren(el("div", { className: fresh ? "page" : "" }, ...nodes));
   if (focused && document.getElementById(focused)) {
     const f = document.getElementById(focused);
     f.focus();

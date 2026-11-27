@@ -4,14 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Northside Clinic</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&family=JetBrains+Mono:wght@400;600&display=swap">
   <link rel="stylesheet" href="/static/styles.css">
   <style>
     /* A custom mini-app: one HTML file renders every page of the flow. */
     body { background: transparent; }
     .hero { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
-    .logo { width: 40px; height: 40px; border-radius: 12px; background: var(--accent); color: var(--accent-text);
-            display: grid; place-items: center; font-weight: 800; }
-    .slot-time { font-size: 22px; font-weight: 700; }
+    .logo { width: 42px; height: 42px; border-radius: 13px; background: var(--gradient); color: #fff;
+            display: grid; place-items: center; font-weight: 800; box-shadow: 0 8px 20px rgb(99 102 241 / 0.35); }
+    .slot-time { font-size: 24px; font-weight: 750; letter-spacing: -0.02em; }
     .card-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
     .badge { font-size: 12px; color: var(--muted); }
     #app { padding: 2px; }
@@ -70,12 +73,17 @@
       },
     };
 
+    let shown = null;
     Companion.onState((state) => {
       const page = state.current;
+      const fresh = page.id !== shown; // slide in only when the step changes
+      shown = page.id;
       app.replaceChildren(h(`
         <div class="hero"><div class="logo">N</div><div><strong>Northside Clinic</strong><div class="badge">Visit booking</div></div></div>
-        ${pages[page.id](page, state)}
-        ${page.can_go_back ? `<button class="back" data-back>← Back</button>` : ""}`));
+        <div class="${fresh ? "page" : ""}">
+          ${pages[page.id](page, state)}
+          ${page.can_go_back ? `<button class="back" data-back>← Back</button>` : ""}
+        </div>`));
     });
 
     app.addEventListener("click", async (event) => {
