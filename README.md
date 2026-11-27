@@ -49,7 +49,9 @@ Things worth trying:
 
 ## Build your own flow
 
-A flow is a folder with a `flow.yaml`. This walks through a small one: confirming a delivery slot.
+**With Claude Code:** open this repo and describe the call you want, e.g. "build a flow where a dentist's office calls to confirm or move tomorrow's appointment". The project's `new-flow` skill writes the `flow.yaml`, checks it and fixes what the checker reports.
+
+**By hand:** a flow is a folder with a `flow.yaml`. This walks through a small one: confirming a delivery slot.
 
 **1. Create `flows/delivery/flow.yaml`** with who the agent is and where it starts:
 
@@ -99,11 +101,18 @@ pages:
     terminal: true
 ```
 
-**3. Restart the server**, pick **Confirm a delivery** and call. Without a `view`, the built-in design is used: the `choice` options become cards, filled in from the `data` entries with the same `name`, and fields become inputs.
+**3. Check it:**
 
-**4. Optional: give the agent per-step hints** with `agent_notes`, for example `Map "after work" to Evening.`
+```bash
+uv run call-companion-check flows/delivery                   # page path, tools per page, problems
+uv run call-companion-check flows/delivery --context window  # exactly what the agent reads on a page
+```
 
-**5. Optional: bring your own page design.** Add `view: views/app.html` to the flow (or to one page) and write plain HTML that uses the SDK. The page receives the current state and calls the same actions as the agent:
+**4. Restart the server**, pick **Confirm a delivery** and call. Without a `view`, the built-in design is used: the `choice` options become cards, filled in from the `data` entries with the same `name`, and fields become inputs.
+
+**5. Optional: give the agent per-step hints** with `agent_notes`, for example `Map "after work" to Evening.`
+
+**6. Optional: bring your own page design.** Add `view: views/app.html` to the flow (or to one page) and write plain HTML that uses the SDK. The page receives the current state and calls the same actions as the agent:
 
 ```html
 <script src="/static/companion-sdk.js"></script>
@@ -185,6 +194,8 @@ New providers are added in `call_companion/services.py` with `@register("tts", "
 | `call_companion/services.py` | The speech-to-text, LLM, text-to-speech and classifier choices. |
 | `call_companion/bot.py` | The voice pipeline. Nothing in it is specific to a flow. |
 | `call_companion/server.py` | Web server: sessions, the call connection, the companion link. |
+| `call_companion/check.py` | `call-companion-check`: validates flows and prints what the agent gets on each page. |
+| `.claude/skills/new-flow` | The Claude Code skill for creating and editing flows. |
 | `web/` | The call simulator, the companion page with its built-in design, and the SDK for custom views. |
 
 ## How it works
