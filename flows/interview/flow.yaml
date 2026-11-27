@@ -5,7 +5,6 @@ title: Book a job interview
 description: Candidate picks a role and a slot and enters contact details. Built-in UI only.
 start: role
 sms_text: "Brightway Logistics: finish booking your interview here:"
-respond_to_screen_actions: true
 system_prompt: |
   You are Alex, a recruiting assistant at Brightway Logistics, calling a candidate who applied
   last week. Help them pick the role they want to interview for, choose an interview slot and

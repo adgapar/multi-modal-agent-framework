@@ -143,7 +143,7 @@ class FlowSpec(BaseModel):
     system_prompt: str
     sms_text: str = "Here is the link we talked about:"
     start: str
-    respond_to_screen_actions: bool = True
+    respond_to_screen_actions: bool | None = None  # None: the classifier decides (or always, without one)
     view: str | None = None
     voice: dict[str, dict[str, Any]] | None = None  # per-flow stt/llm/tts overrides
     pages: list[PageSpec]

@@ -115,7 +115,7 @@ function describeCause(cause, state) {
     case "link_opened": return [cause.first ? "Caller opened the companion link — agent context updated silently" : "Companion reconnected", "screen"];
     case "visibility": return [cause.visible ? "Caller returned to the companion page" : "Caller left the companion page", "screen"];
     case "action": {
-      const how = cause.source === "voice" ? "🗣 Agent (voice)" : "👆 Caller (screen)";
+      const how = { voice: "🗣 Agent (voice)", intent: "⚡ Classifier (caller's words)", screen: "👆 Caller (screen)" }[cause.source] || cause.source;
       const inputs = Object.keys(cause.inputs || {}).length ? ` ${JSON.stringify(cause.inputs)}` : "";
       const move = cause.transitioned ? ` → ${state.current.title}` : "";
       return [`${how}: ${cause.action}${inputs}${move}`, cause.source];
@@ -152,6 +152,16 @@ function handle(msg) {
     case "tool":
       if (msg.result.status !== "ok") activity(`Agent tool ${msg.action} → ${msg.result.status}: ${msg.result.message}`, "stale");
       break;
+    case "judge": {
+      const pct = `${Math.round(msg.confidence * 100)}%`;
+      if (msg.kind === "intent") {
+        const verdict = msg.applied ? "applied" : msg.result ? `not applied (${msg.result})` : "not sure enough";
+        activity(`Classifier heard "${msg.utterance}" → ${msg.choice} ${pct}, chose ${Math.round(msg.committed * 100)}%, ${verdict} · ${msg.ms} ms`, msg.applied ? "intent" : "judge");
+      } else {
+        activity(`Classifier: speak after "${msg.event}"? ${msg.speak ? "yes" : "no"} ${pct} · ${msg.ms} ms`, "judge");
+      }
+      break;
+    }
     case "screen_action":
       if (msg.result.status === "stale") activity(`Screen tap ${msg.action} ignored: ${msg.result.message}`, "stale");
       break;
@@ -208,7 +218,7 @@ async function startCall() {
     session = res;
     if (res.missing_keys?.length) throw new Error(`Server is missing API keys: ${res.missing_keys.join(", ")}. Add them to .env and restart.`);
     connectFeed();
-    if (res.services) line("event", `STT ${res.services.stt} · LLM ${res.services.llm} · TTS ${res.services.tts}`);
+    if (res.services) line("event", `STT ${res.services.stt} · LLM ${res.services.llm} · TTS ${res.services.tts} · Classifier ${res.services.classifier}`);
 
     mic = await getMic();
     pc = new RTCPeerConnection();

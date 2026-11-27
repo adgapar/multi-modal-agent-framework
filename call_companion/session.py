@@ -5,6 +5,9 @@ goes through :meth:`CallSession.apply`. It runs under one lock and checks that
 the action targets the page that is on screen *right now* (via ``page_token``),
 so a tap and a spoken choice that race each other produce exactly one
 transition; the loser gets back the current state instead.
+
+Sources: ``screen`` (a tap or typed value), ``voice`` (an agent tool call) and
+``intent`` (the classifier applying what the caller just said, ahead of the LLM).
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from typing import Any, Literal
 
 from .spec import FlowSpec, PageSpec
 
-Source = Literal["screen", "voice"]
+Source = Literal["screen", "voice", "intent"]
 Listener = Callable[[dict[str, Any]], Awaitable[None]]
 
 
@@ -63,6 +66,11 @@ class CallSession:
         self.agent_context: dict[str, Any] | None = None
         self.call_active = False
         self.inject_text: Callable[[str], Awaitable[None]] | None = None
+        self.caller_speaking = False
+        self.transcript: list[dict[str, str]] = []
+        # The last action that moved the screen, so a late duplicate of it can be
+        # answered with "already done" instead of "stale".
+        self._last_move: dict[str, Any] | None = None
         self._lock = asyncio.Lock()
         self._listeners: list[Listener] = []
 
@@ -74,6 +82,8 @@ class CallSession:
 
     async def emit(self, event: dict[str, Any]) -> None:
         event.setdefault("at", time.time())
+        if event.get("type") == "transcript":
+            self.transcript.append({"role": event["role"], "text": event["text"]})
         for listener in list(self._listeners):
             try:
                 await listener(event)
@@ -95,6 +105,9 @@ class CallSession:
     @property
     def completed(self) -> bool:
         return self.link_opened and self.current.terminal
+
+    def recent_lines(self, n: int = 6) -> list[str]:
+        return [f"{'Agent' if t['role'] == 'agent' else 'Caller'}: {t['text']}" for t in self.transcript[-n:]]
 
     def can_go_back(self) -> bool:
         return bool(self.history) and self.current.allow_back and not self.current.terminal
@@ -201,6 +214,11 @@ class CallSession:
             if not self.link_opened:
                 return result("invalid", "The caller has not opened the companion page yet.")
             if page_id != self.page or (page_token is not None and page_token != self.page_token):
+                if self._repeats_last_move(page_id, page_token, action_id, inputs):
+                    return result(
+                        "ok",
+                        f"Already done: this was applied a moment ago. Screen now shows '{self.current.title}'.",
+                    )
                 return result(
                     "stale",
                     f"Nothing changed: the screen has already moved to '{self.current.title}'.",
@@ -212,6 +230,7 @@ class CallSession:
             if action_id == "go_back":
                 if not self.can_go_back():
                     return result("invalid", "There is no previous step to go back to.")
+                self._last_move = {"page": before, "token": self.page_token, "action": action_id, "inputs": {}}
                 self.page = self.history.pop()
                 self.page_token = self.revision + 1
                 res = result("ok", f"Went back to '{self.current.title}'.", transitioned=True)
@@ -258,6 +277,12 @@ class CallSession:
             self.values[page.id] = {**merged, **action_clean}
             transitioned = bool(action.next)
             if transitioned:
+                self._last_move = {
+                    "page": page.id,
+                    "token": self.page_token,
+                    "action": action_id,
+                    "inputs": {**fields_clean, **action_clean},
+                }
                 self.history.append(page.id)
                 self.page = action.next
                 self.page_token = self.revision + 1
@@ -267,6 +292,18 @@ class CallSession:
             await self._changed(self._cause(source, action_id, before, {**fields_clean, **action_clean}))
             res.state = self.snapshot()
             return res
+
+    def _repeats_last_move(self, page_id: str, page_token: int | None, action_id: str, inputs: dict[str, Any]) -> bool:
+        last = self._last_move
+        if not last or last["page"] != page_id or last["action"] != action_id:
+            return False
+        if page_token is not None and page_token != last["token"]:
+            return False
+        page = self.flow.page(page_id)
+        action = page.action(action_id)
+        specs = {**page.fields, **(action.inputs if action else {})}
+        errors, clean = _validate(specs, inputs, partial=True)
+        return not errors and all(last["inputs"].get(k) == v for k, v in clean.items())
 
     def _cause(self, source: Source, action: str, page: str, inputs: dict[str, Any]) -> dict[str, Any]:
         return {

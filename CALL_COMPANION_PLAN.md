@@ -15,7 +15,7 @@ The behavior is like "hey, this X, i will share with you link, once you open it,
 
 ## Status
 
-Steps 1 to 5 are implemented (see `README.md`). Step 6 (Twilio) is next.
+Steps 1 to 5 are implemented (see `README.md`), on Pipecat 1.17. A Jev classifier applies clear spoken choices and decides when to speak after a tap. Step 6 (Twilio) is next.
 
 ## Proposed implementation
 

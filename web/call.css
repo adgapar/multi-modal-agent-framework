@@ -74,4 +74,6 @@
 .activity li.voice { border-color: var(--agent); }
 .activity li.screen { border-color: var(--accent); }
 .activity li.stale { border-color: var(--warn); }
+.activity li.intent { border-color: var(--agent); border-style: dashed; }
+.activity li.judge { border-color: var(--muted); color: var(--muted); }
 .activity time { color: var(--muted); font-family: var(--mono); font-size: 11px; margin-right: 6px; }

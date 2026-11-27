@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Multimodal voice agent with a companion page, built on Pipecat Flows"
 requires-python = ">=3.12"
 dependencies = [
-    "pipecat-ai[openai,anthropic,deepgram,elevenlabs,silero,webrtc]==1.8.1",
+    "pipecat-ai[openai,anthropic,deepgram,elevenlabs,silero,webrtc,typesafe]==1.17.0",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "python-dotenv>=1.0",

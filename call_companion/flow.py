@@ -9,18 +9,25 @@ changes, plus a ``waiting_for_link`` node before the companion is opened.
   event and calls ``FlowManager.set_node_from_config``.
 * Link opened -> the first page node is set *without* running the LLM, so the
   agent knows what is on screen but does not interrupt.
+* Caller's words matched by the classifier (``source="intent"``) -> the node is
+  set silently, because the LLM is already answering that same caller turn.
+* After a tap, the classifier decides whether the agent should speak, unless
+  the flow forces it with ``respond_to_screen_actions``.
 """
 
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 from pipecat.flows import FlowManager, FlowsFunctionSchema, NodeConfig
 from pipecat.frames.frames import LLMMessagesAppendFrame
 
 from .session import CallSession
+
+if TYPE_CHECKING:
+    from .judge import ScreenJudge
 
 FRAMEWORK_RULES = """\
 You are speaking with a caller on a live phone call. During the call you text them a link to a \
@@ -228,9 +235,10 @@ async def publish_context(session: CallSession, node: NodeConfig) -> None:
 class CompanionFlow:
     """Keeps a FlowManager in step with screen-side changes to a CallSession."""
 
-    def __init__(self, session: CallSession, flow_manager: FlowManager):
+    def __init__(self, session: CallSession, flow_manager: FlowManager, judge: ScreenJudge | None = None):
         self.session = session
         self.flow_manager = flow_manager
+        self.judge = judge
         self._unsubscribe = session.subscribe(self._on_event)
 
     async def start(self) -> None:
@@ -250,10 +258,25 @@ class CompanionFlow:
         await publish_context(self.session, node)
         await self.flow_manager.set_node_from_config(node)
 
-    async def _note(self, text: str) -> None:
-        """Add a silent context note without making the agent speak."""
+    async def _note(self, text: str, *, run_llm: bool = False) -> None:
+        """Add a context note; by default without making the agent speak."""
         await self.flow_manager.worker.queue_frame(
-            LLMMessagesAppendFrame(messages=[{"role": "system", "content": text}], run_llm=False)
+            LLMMessagesAppendFrame(messages=[{"role": "system", "content": text}], run_llm=run_llm)
+        )
+
+    def _judge_screen_replies(self) -> bool:
+        return self.session.flow.respond_to_screen_actions is None and self.judge is not None
+
+    async def _maybe_respond(self, what_happened: str, revision: int) -> None:
+        """Ask the judge whether to speak after a screen action, then speak if the moment still holds."""
+        session = self.session
+        if not await self.judge.should_respond(session, what_happened):
+            return
+        if session.revision != revision or session.caller_speaking:
+            return  # the screen moved again or the caller started talking; stay quiet
+        await self._note(
+            f"COMPANION SCREEN: {what_happened} Acknowledge it in a few words and continue with this step.",
+            run_llm=True,
         )
 
     async def _on_event(self, event: dict[str, Any]) -> None:
@@ -269,20 +292,44 @@ class CompanionFlow:
             elif kind == "visibility":
                 state = "came back to" if cause["visible"] else "switched away from"
                 await self._note(f"COMPANION SCREEN: the caller {state} the companion page.")
+            elif kind == "action" and cause.get("source") == "intent":
+                await self._on_intent(cause)
             elif kind == "action" and cause.get("source") == "screen":
-                inputs = cause.get("inputs") or {}
-                detail = f" with {_json(inputs)}" if inputs else ""
-                if cause.get("transitioned"):
-                    trigger = f"The caller did '{cause['action']}' on screen{detail}."
-                    if session.flow.respond_to_screen_actions:
-                        trigger += " Acknowledge it in a few words and continue with this step."
-                    await self._set(
-                        page_node(session, respond=session.flow.respond_to_screen_actions, trigger=trigger)
-                    )
-                else:
-                    await self._note(
-                        f"COMPANION SCREEN: the caller typed on screen{detail}. "
-                        "Current page values: " + _json(session.values.get(session.page, {}))
-                    )
+                await self._on_screen_action(cause)
         except Exception:
             logger.exception("Failed to sync the voice flow with the companion screen")
+
+    async def _on_intent(self, cause: dict[str, Any]) -> None:
+        """The classifier applied the caller's spoken choice. The LLM is already replying to that turn."""
+        inputs = cause.get("inputs") or {}
+        detail = f" with {_json(inputs)}" if inputs else ""
+        what = (
+            f"From what the caller just said, the screen already applied '{cause['action']}'{detail}. "
+            "Don't call that tool again; confirm it in a few words and continue."
+        )
+        if cause.get("transitioned"):
+            await self._set(page_node(self.session, respond=False, trigger=what))
+        else:
+            await self._note(f"COMPANION SCREEN: {what}")
+
+    async def _on_screen_action(self, cause: dict[str, Any]) -> None:
+        session = self.session
+        inputs = cause.get("inputs") or {}
+        detail = f" with {_json(inputs)}" if inputs else ""
+        policy = session.flow.respond_to_screen_actions
+        if cause.get("transitioned"):
+            what = f"The caller did '{cause['action']}' on screen{detail}."
+            if self._judge_screen_replies():
+                await self._set(page_node(session, respond=False, trigger=what))
+                self.judge.spawn(self._maybe_respond(what, session.revision))
+                return
+            respond = True if policy is None else policy
+            trigger = what + (" Acknowledge it in a few words and continue with this step." if respond else "")
+            await self._set(page_node(session, respond=respond, trigger=trigger))
+        else:
+            what = f"The caller typed on screen{detail}."
+            await self._note(
+                f"COMPANION SCREEN: {what} Current page values: " + _json(session.values.get(session.page, {}))
+            )
+            if self._judge_screen_replies():
+                self.judge.spawn(self._maybe_respond(what, session.revision))

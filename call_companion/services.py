@@ -7,6 +7,10 @@ its ``flow.yaml``. New providers are added with ``@register("stt", "name")``.
     STT_PROVIDER=deepgram-flux   STT_MODEL=flux-general-en
     LLM_PROVIDER=openai          LLM_MODEL=gpt-6-luna   LLM_REASONING_EFFORT=low
     TTS_PROVIDER=elevenlabs      TTS_MODEL=eleven_v4_turbo  TTS_VOICE=<voice id>
+    CLASSIFIER_PROVIDER=jev      CLASSIFIER_MODEL=<jev model>
+
+The classifier is optional. It makes small, fast decisions around the LLM (see
+:mod:`call_companion.judge`) and is switched on whenever its key is set.
 """
 
 from __future__ import annotations
@@ -16,7 +20,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
-Stage = Literal["stt", "llm", "tts"]
+Stage = Literal["stt", "llm", "tts", "classifier"]
+OFF = {"", "none", "off"}
 
 
 @dataclass(frozen=True)
@@ -32,6 +37,7 @@ class VoiceConfig:
     stt: ServiceConfig
     llm: ServiceConfig
     tts: ServiceConfig
+    classifier: ServiceConfig | None = None
 
     @classmethod
     def from_env(cls) -> VoiceConfig:
@@ -45,6 +51,11 @@ class VoiceConfig:
             stt=ServiceConfig(env("STT_PROVIDER", "deepgram-flux"), env("STT_MODEL")),
             llm=ServiceConfig(env("LLM_PROVIDER", "openai"), env("LLM_MODEL"), options=llm_options),
             tts=ServiceConfig(env("TTS_PROVIDER", "elevenlabs"), env("TTS_MODEL"), env("TTS_VOICE")),
+            classifier=(
+                None
+                if (provider := env("CLASSIFIER_PROVIDER", "jev").strip().lower()) in OFF
+                else ServiceConfig(provider, env("CLASSIFIER_MODEL"))
+            ),
         )
 
     def merged(self, overrides: dict[str, dict[str, Any]] | None) -> VoiceConfig:
@@ -52,10 +63,16 @@ class VoiceConfig:
         if not overrides:
             return self
         stages = {}
-        for stage in ("stt", "llm", "tts"):
-            base: ServiceConfig = getattr(self, stage)
+        for stage in ("stt", "llm", "tts", "classifier"):
+            base: ServiceConfig | None = getattr(self, stage)
             o = dict(overrides.get(stage) or {})
-            if "provider" in o and o["provider"] != base.provider:
+            if str(o.get("provider", "")).lower() in OFF and "provider" in o:
+                stages[stage] = None
+                continue
+            if base is None and "provider" not in o:
+                stages[stage] = None
+                continue
+            if base is None or ("provider" in o and o["provider"] != base.provider):
                 base = ServiceConfig(o.pop("provider"))
             o.pop("provider", None)
             options = {**base.options, **o.pop("options", {})}
@@ -64,8 +81,11 @@ class VoiceConfig:
 
     def describe(self) -> dict[str, str]:
         out = {}
-        for stage in ("stt", "llm", "tts"):
-            c: ServiceConfig = getattr(self, stage)
+        for stage in ("stt", "llm", "tts", "classifier"):
+            c: ServiceConfig | None = getattr(self, stage)
+            if stage == "classifier" and not classifier_enabled(self):
+                out[stage] = "off"
+                continue
             spec = PROVIDERS[stage].get(c.provider)
             model = c.model or (spec.default_model if spec else None)
             out[stage] = f"{c.provider}" + (f" · {model}" if model else "")
@@ -79,7 +99,7 @@ class Provider:
     default_model: str | None = None
 
 
-PROVIDERS: dict[Stage, dict[str, Provider]] = {"stt": {}, "llm": {}, "tts": {}}
+PROVIDERS: dict[Stage, dict[str, Provider]] = {"stt": {}, "llm": {}, "tts": {}, "classifier": {}}
 
 
 def register(stage: Stage, name: str, *, keys: tuple[str, ...] = (), default_model: str | None = None):
@@ -98,7 +118,16 @@ def _provider(stage: Stage, config: ServiceConfig) -> Provider:
         raise ValueError(f"Unknown {stage} provider '{config.provider}'. Known: {known}") from None
 
 
+def classifier_enabled(config: VoiceConfig) -> bool:
+    """The classifier is optional: it runs only when configured and its keys are set."""
+    c = config.classifier
+    if c is None or c.provider not in PROVIDERS["classifier"]:
+        return False
+    return all(os.getenv(k) for k in PROVIDERS["classifier"][c.provider].keys)
+
+
 def missing_keys(config: VoiceConfig) -> list[str]:
+    """Problems that stop a call from starting. The optional classifier is never one."""
     problems: list[str] = []
     for stage in ("stt", "llm", "tts"):
         try:
@@ -118,6 +147,14 @@ def build(stage: Stage, config: ServiceConfig):
 
 def build_services(config: VoiceConfig):
     return build("stt", config.stt), build("llm", config.llm), build("tts", config.tts)
+
+
+def build_classifier(config: VoiceConfig):
+    """The configured classifier, or None when it is off or its key is missing."""
+    if config.classifier is not None and config.classifier.provider not in PROVIDERS["classifier"]:
+        known = ", ".join(PROVIDERS["classifier"])
+        raise ValueError(f"Unknown classifier provider '{config.classifier.provider}'. Known: {known}")
+    return build("classifier", config.classifier) if classifier_enabled(config) else None
 
 
 # ------------------------------------------------------------------- STT
@@ -197,3 +234,15 @@ def _openai_tts(c: ServiceConfig):
         api_key=os.environ["OPENAI_API_KEY"],
         settings=OpenAITTSService.Settings(model=c.model, voice=c.voice or "alloy", **c.options),
     )
+
+
+# ------------------------------------------------------------ classifier
+
+
+@register("classifier", "jev", keys=("TYPESAFE_API_KEY",))
+def _jev(c: ServiceConfig):
+    # TypeSafe's Jev: typed answers with calibrated probabilities in a few hundred ms.
+    from pipecat.classifiers.typesafe.jev.classifier import JevClassifier
+
+    kwargs = {"model": c.model} if c.model else {}
+    return JevClassifier(api_key=os.environ["TYPESAFE_API_KEY"], **kwargs, **c.options)
